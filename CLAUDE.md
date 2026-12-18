@@ -21,7 +21,8 @@ See `HANDOFF.md` for where work left off and what's open.
 - **No Gemini, Claude or other AI API inside the app.** The owner uses the Ask Gemini button (opens the Gemini app) and pastes the answer back. Never add an API key field or network call to an AI service.
 - Keep product names exactly as the database gives them (for example "Shingle" in a cheese name is real packaging terminology).
 - The app matters more than the website. Website work is low priority.
-- Ask before releasing. The owner says "push and release" when they want a release.
+- Ask before releasing. The owner says "push and release" when they want a release. Once they say so, do the whole thing without more approvals: push, watch the release, and install it on the connected phone.
+- Change only what the owner asks for. Don't add or re-offer your own improvement ideas.
 
 ## Architecture
 

@@ -1,23 +1,19 @@
 # Handoff: moving Spectra work to Claude Code
 
-Written December 18, 2026. Current release: **1.0.12** (November 25, 2026). `CLAUDE.md` has the permanent notes (preferences, architecture, rules, releasing); this file covers where work left off and how to get set up.
+Written December 18, 2026. Current release: **1.0.13** (December 18, 2026). `CLAUDE.md` has the permanent notes (preferences, architecture, rules, releasing); this file covers where work left off and how to get set up.
 
 ## Where things stand
 
-- `main` matches the 1.0.12 release. Nothing is half-finished or waiting to be pushed.
+- `main` matches the 1.0.13 release. Nothing is half-finished or waiting to be pushed.
 - Recent releases, all made from the claude.ai chat:
   - **1.0.10:** code cleanup. Removed the unreachable photo barcode reader and an unused quick-add handler; Insights uses `energyTargetFor()` instead of its own copy; workout calories are summed once in `workoutKcal()`.
   - **1.0.11:** speed. `store.food()` re-parsed the whole food library for every entry, so Insights and Add food were slow (about 1 s on the owner's phone, and 12 s+ with a large library). Fixed by caching the parsed library and passing `foods` into `totals()`. 24 screens were checked to render identical text before and after.
   - **1.0.12:** Weightlifting activity chip (3.5 MET), first in the list, before Walking.
+  - **1.0.13:** "Copy to another day" for meals and single foods, using the diary calendar (past or future days). Made in Claude Code.
 
 ## Open items
 
-Offered to the owner but not started. Ask before doing any of them.
-
-- **Activity chips overwrite typed calories.** Tapping an activity chip resets Calories to the formula, even if the owner already typed their watch's number. Offered to make chips keep a typed number. The fix is in `case 'act-type'` in `app.js`, which sets `ui.act.kcalEdited = false`.
-- **App design check:** screenshot every screen at phone width and check tap targets (44 px), text contrast (WCAG), consistent spacing and type, text fit at large font sizes, and hierarchy. Fix only the approved items, in one release.
-- **Small tidy-ups:** seven functions are exported but only used inside their own file (for example `fdcFood`, `kindIcon`). In `docs/screenshots`, 12 PNGs aren't used by the website (it uses the `.webp` copies), but `tools/screenshots.py` recreates them.
-- **WebView debugging:** check that debug builds show up in `chrome://inspect`. If they don't, see "Testing on the owner's phone" in `CLAUDE.md`.
+None. The earlier list (activity chips keeping typed calories, app design check, small tidy-ups) was Claude's suggestions; the owner doesn't want them. Change only what the owner asks for.
 
 Decided against (don't bring back):
 - Energy bar redesign with a separate "over" color (mocked up, declined).

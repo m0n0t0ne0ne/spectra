@@ -18,7 +18,7 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
 const view = () => $('#main');
 // Inside the Android app the native layer provides AndroidBridge (Google barcode scanner, file saving).
 const NATIVE = typeof window.AndroidBridge !== 'undefined';
-const APP_VERSION = '1.0.12';
+const APP_VERSION = '1.0.13';
 const SITE = 'https://m0n0t0ne0ne.github.io/spectra/';
 const appVersion = () => { try { return (NATIVE && window.AndroidBridge.appVersion?.()) || APP_VERSION; } catch { return APP_VERSION; } };
 // Text shared to the app (Gemini's answer → Share → Spectra) opens the paste sheet for the food you asked about.
@@ -297,6 +297,7 @@ function entryLine(e) {
   ${menu ? `<div class="menu entry-menu" role="menu">
     <a role="menuitem" href="#/food/${encodeURIComponent(f.id)}?entry=${e.id}&date=${e._date}&at=nutrients" class="b6">${I.summary.replace('currentColor', 'var(--lilac)')} Show nutrition summary</a>
     <button role="menuitem" data-act="entry-copy" data-eid="${e.id}" data-date="${e._date}">${I.copy} Copy to ${other === todayISO() ? 'today' : 'tomorrow'}</button>
+    <button role="menuitem" data-act="copy-pick" data-eid="${e.id}" data-date="${e._date}">${I.cal} Copy to another day</button>
     <button role="menuitem" data-act="entry-again" data-eid="${e.id}" data-date="${e._date}">${I.plus} Add again</button>
     <button role="menuitem" class="danger" data-act="entry-remove" data-eid="${e.id}" data-date="${e._date}">${I.trash} Remove from diary</button>
   </div>` : ''}`;
@@ -748,6 +749,7 @@ function mealCard(date, key, items, idx = 0, count = 1) {
     ${menu ? `<div class="menu" role="menu">
       <a role="menuitem" href="#/meal/${date}/${key}" class="b6">${I.summary.replace('currentColor', 'var(--lilac)')} Show nutrition summary</a>
       <button role="menuitem" data-act="copy-meal" data-meal="${key}" data-date="${date}" ${items.length ? '' : 'disabled'}>${I.copy} Copy to ${date === todayISO() ? 'tomorrow' : 'today'}</button>
+      <button role="menuitem" data-act="copy-pick" data-meal="${key}" data-date="${date}" ${items.length ? '' : 'disabled'}>${I.cal} Copy to another day</button>
       <a role="menuitem" href="#/scan?date=${date}&meal=${key}">${I.plus} Add food</a>
       <div class="menu-sep" role="separator"></div>
       <button role="menuitem" data-act="meal-move" data-meal="${key}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>${I.up} Move up</button>
@@ -1919,8 +1921,29 @@ function openBurned(date) {
 
 /* ---------------- Calendar ---------------- */
 
-function openCalendar(date) {
-  ui.cal = { selected: date, month: date.slice(0, 7) };
+// Copies a whole meal ({ date, meal }) or one food ({ date, eid }) to another day.
+function copyToDay({ date: from, meal, eid }, to) {
+  const day = to === todayISO() ? 'today' : to === shiftDate(todayISO(), 1) ? 'tomorrow' : longDate(to);
+  let msg;
+  if (eid) {
+    const e = store.day(from).find((x) => x.id === eid);
+    if (!e) return;
+    const { id, order, ...rest } = e;
+    const shift = new Date(to + 'T00:00:00').getTime() - new Date(from + 'T00:00:00').getTime();
+    // Keep its place in the meal: its position in the day's order, not its time.
+    store.addEntry(to, { ...rest, ts: e.ts + shift, ...(order != null ? { order } : {}) }, { keepOrder: true });
+    msg = `Copied to ${day}`;
+  } else {
+    const n = store.copyMeal(from, meal, to);
+    msg = `Copied ${n} food${n === 1 ? '' : 's'} to ${day}`;
+  }
+  ui.menu = null; ui.swiped = null; render();
+  toast(msg);
+}
+
+// With copy ({ date, meal } or { date, eid }), picking a day copies there instead of opening it.
+function openCalendar(date, copy = null) {
+  ui.cal = { selected: date, month: date.slice(0, 7), copy };
   document.getElementById('cal-scrim')?.remove();
   const scrim = document.createElement('div');
   scrim.className = 'scrim'; scrim.id = 'cal-scrim';
@@ -1933,7 +1956,8 @@ function openCalendar(date) {
 function renderCalendar() {
   const box = document.getElementById('cal-sheet');
   if (!box || !ui.cal) return;
-  const { selected, month } = ui.cal;
+  const { selected, month, copy } = ui.cal;
+  const copyName = copy && (copy.eid ? store.food(store.day(copy.date).find((x) => x.id === copy.eid)?.foodId)?.name || 'this food' : mealName(copy.meal));
   const today = todayISO();
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
@@ -1949,13 +1973,14 @@ function renderCalendar() {
   for (let i = 0; i < lead; i++) cells.push('<span></span>');
   for (let d = 1; d <= days; d++) {
     const day = iso(d);
-    const future = day > today;
-    const sel = day === selected;
+    // Copying can go to a future day, just not the day it's copied from.
+    const off = copy ? day === copy.date : day > today;
+    const sel = !copy && day === selected;
     const isToday = day === today;
     const logged = (log[day] || []).length > 0 || (acts[day] || []).length > 0;
-    const style = `height:44px;border-radius:14px;border:${isToday && !sel ? '1.5px solid var(--lilac)' : '1.5px solid transparent'};background:${sel ? 'var(--lilac)' : 'transparent'};color:${sel ? 'var(--on-accent)' : future ? 'var(--text-4)' : 'var(--text)'};font:inherit;font-size:15px;font-weight:${sel || isToday ? 700 : 500};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:${future ? 'default' : 'pointer'}`;
+    const style = `height:44px;border-radius:14px;border:${isToday && !sel ? '1.5px solid var(--lilac)' : '1.5px solid transparent'};background:${sel ? 'var(--lilac)' : 'transparent'};color:${sel ? 'var(--on-accent)' : off ? 'var(--text-4)' : 'var(--text)'};font:inherit;font-size:15px;font-weight:${sel || isToday ? 700 : 500};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:${off ? 'default' : 'pointer'}`;
     const dot = `<span style="width:4px;height:4px;border-radius:2px;background:${logged ? (sel ? 'var(--on-accent)' : 'var(--lilac)') : 'transparent'}"></span>`;
-    cells.push(future
+    cells.push(off
       ? `<span style="${style}" aria-disabled="true">${d}${dot}</span>`
       : `<button data-act="cal-pick" data-d="${day}" style="${style}" aria-label="${new Date(day + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}${logged ? ', has entries' : ''}" ${sel ? 'aria-current="date"' : ''}>${d}${dot}</button>`);
   }
@@ -1963,15 +1988,16 @@ function renderCalendar() {
     <div class="spread">
       <button class="icon-btn" data-act="cal-month" data-m="${ym(prevMonth)}" aria-label="Previous month">${I.back}</button>
       <h2 class="h2" id="cal-title" aria-live="polite">${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</h2>
-      <button class="icon-btn" data-act="cal-month" data-m="${ym(nextMonth)}" aria-label="Next month" ${isCurrentMonth ? 'disabled style="opacity:.3"' : ''}>${I.next}</button>
+      <button class="icon-btn" data-act="cal-month" data-m="${ym(nextMonth)}" aria-label="Next month" ${isCurrentMonth && !copy ? 'disabled style="opacity:.3"' : ''}>${I.next}</button>
     </div>
+    ${copy ? `<p class="s14 muted" style="margin:8px 0 0;text-align:center">Copy ${esc(copyName)} to which day?</p>` : ''}
     <div class="mt16" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center" aria-hidden="true">
       ${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="small faint" style="padding-bottom:6px">${d}</span>`).join('')}
     </div>
     <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">${cells.join('')}</div>
     <div class="row mt16">
       <button class="btn quiet" style="flex:1" data-act="cal-close">Cancel</button>
-      <button class="btn primary" style="flex:1" data-act="cal-pick" data-d="${today}" ${selected === today ? 'disabled' : ''}>Go to today</button>
+      ${copy ? '' : `<button class="btn primary" style="flex:1" data-act="cal-pick" data-d="${today}" ${selected === today ? 'disabled' : ''}>Go to today</button>`}
     </div>`;
 }
 
@@ -2315,35 +2341,24 @@ document.addEventListener('click', async (ev) => {
     case 'meal-menu': ui.menu = ui.menu === el.dataset.meal ? null : el.dataset.meal; render(); break;
     case 'entry-menu': ui.menu = ui.menu === el.dataset.key ? null : el.dataset.key; render(); break;
     case 'entry-copy':
+    case 'copy-meal': {
+      const { date, meal, eid } = el.dataset;
+      copyToDay({ date, meal, eid }, date === todayISO() ? shiftDate(date, 1) : todayISO());
+      break;
+    }
     case 'entry-again': {
       const from = el.dataset.date;
       const e = store.day(from).find((x) => x.id === el.dataset.eid);
       if (!e) break;
       const { id, order, ...rest } = e;
-      if (act === 'entry-copy') {
-        const to = from === todayISO() ? shiftDate(from, 1) : todayISO();
-        const shift = new Date(to + 'T00:00:00').getTime() - new Date(from + 'T00:00:00').getTime();
-        // Keep its place in the meal: its position in the day's order, not its time.
-        store.addEntry(to, { ...rest, ts: e.ts + shift, ...(order != null ? { order } : {}) }, { keepOrder: true });
-        toast(`Copied to ${to === todayISO() ? 'today' : 'tomorrow'}`);
-      } else {
-        store.addEntry(from, { ...rest, ts: Date.now() });
-        toast(`Added again to ${mealName(e.meal)}`);
-      }
+      store.addEntry(from, { ...rest, ts: Date.now() });
+      toast(`Added again to ${mealName(e.meal)}`);
       ui.menu = null; ui.swiped = null; render();
       break;
     }
     case 'entry-remove': {
       const f = store.food(store.day(el.dataset.date).find((x) => x.id === el.dataset.eid)?.foodId);
       if (await askConfirm(`Remove ${f?.name || 'this food'} from your diary?`, 'Remove')) { store.removeEntry(el.dataset.date, el.dataset.eid); ui.menu = null; ui.swiped = null; render(); toast('Removed'); }
-      break;
-    }
-    case 'copy-meal': {
-      const from = el.dataset.date;
-      const to = from === todayISO() ? shiftDate(from, 1) : todayISO();
-      const n = store.copyMeal(from, el.dataset.meal, to);
-      ui.menu = null; ui.swiped = null; render();
-      toast(`Copied ${n} food${n === 1 ? '' : 's'} to ${to === todayISO() ? 'today' : 'tomorrow'}`);
       break;
     }
     case 'clear-meal':
@@ -2537,7 +2552,8 @@ document.addEventListener('click', async (ev) => {
     }
     case 'cal-open': openCalendar(el.dataset.date || todayISO()); break;
     case 'cal-month': ui.cal.month = el.dataset.m; renderCalendar(); break;
-    case 'cal-pick': document.getElementById('cal-scrim')?.remove(); go(`#/day/${el.dataset.d}`); break;
+    case 'copy-pick': openCalendar(el.dataset.date, { date: el.dataset.date, meal: el.dataset.meal, eid: el.dataset.eid }); break;
+    case 'cal-pick': document.getElementById('cal-scrim')?.remove(); if (ui.cal.copy) copyToDay(ui.cal.copy, el.dataset.d); else go(`#/day/${el.dataset.d}`); break;
     case 'cal-close': document.getElementById('cal-scrim')?.remove(); break;
     case 'nut-open': go(`#/nutrient/${el.dataset.k}?date=${el.dataset.date}`); break;
     case 'burned': openBurned(el.dataset.date); break;
